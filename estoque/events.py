@@ -63,9 +63,10 @@ def format_event(event_type, data):
 
 
 async def stream_order_events(request: Request):
+    # Flush the stream before waiting for the database or the shared poll lock.
+    yield "retry: 5000\n: connected\n\n"
     previous = None
     unavailable = False
-    yield "retry: 5000\n: connected\n\n"
     while not await request.is_disconnected():
         orders = await order_poll.read()
         if await request.is_disconnected():

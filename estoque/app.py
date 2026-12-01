@@ -3,6 +3,8 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+from .security import verify_bearer_token, jwt_auth_enabled
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -42,6 +44,19 @@ app.add_middleware(
     allow_origins=cors_origins(),
     allow_credentials=True, allow_methods=["*"], allow_headers=["*"],
 )
+
+@app.middleware("http")
+async def require_gateway_jwt(request: Request, call_next):
+    # Health checks do not expose production data.
+    if request.url.path == "/api/v1/mes/health":
+        return await call_next(request)
+    # Fail closed if JWT_SECRET is absent: do not expose the MES by accident.
+    if not jwt_auth_enabled():
+        return JSONResponse(status_code=503, content={"detail": "Autenticação não configurada."})
+    if not verify_bearer_token(request.headers.get("authorization")):
+        return JSONResponse(status_code=401, content={"detail": "Token ausente ou inválido."},
+                            headers={"WWW-Authenticate": "Bearer"})
+    return await call_next(request)
 
 class BoxCustomization(BaseModel):
     plaque_colors: list[Literal["PRETA", "VERMELHA", "BRANCA", "AMARELA", "VERDE", "AZUL"]]

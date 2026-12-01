@@ -1,8 +1,12 @@
 import asyncio
 import json
+import os
+import secrets
+import time
 import unittest
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
+import jwt
 from psycopg2 import OperationalError
 
 from estoque import events
@@ -61,6 +65,11 @@ class EventTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(poll.read.await_count, 5)
 
     async def test_endpoint_sends_stream_headers_and_stops_on_disconnect(self):
+        secret = secrets.token_hex(32)
+        token = jwt.encode(
+            {"sub": "tester", "exp": int(time.time()) + 60, "tipo": "access", "role": "OPERATOR"},
+            secret, algorithm="HS256",
+        )
         scope = {
             "type": "http",
             "asgi": {"version": "3.0", "spec_version": "2.3"},
@@ -69,11 +78,16 @@ class EventTests(unittest.IsolatedAsyncioTestCase):
             "scheme": "http",
             "path": "/api/v1/mes/events",
             "root_path": "",
-            "query_string": b"",
-            "headers": [],
+            "query_string": b"token=invalid&access_token=invalid",
+            "headers": [(b"authorization", f"Bearer {token}".encode("ascii"))],
         }
         messages = []
         disconnected = asyncio.Event()
+        first_chunk_sent = asyncio.Event()
+
+        async def delayed_poll():
+            await first_chunk_sent.wait()
+            return []
 
         async def receive():
             await disconnected.wait()
@@ -81,10 +95,14 @@ class EventTests(unittest.IsolatedAsyncioTestCase):
 
         async def send(message):
             messages.append(message)
+            if message.get("body") == b"retry: 5000\n: connected\n\n":
+                first_chunk_sent.set()
             if b"event: mes.orders.snapshot" in message.get("body", b""):
                 disconnected.set()
 
-        with patch.object(events, "order_poll", Mock(read=AsyncMock(return_value=[]))):
+        poll = Mock(read=AsyncMock(side_effect=delayed_poll))
+        environment = {"JWT_SECRET": secret, "JWT_AUDIENCE": "", "JWT_ISSUER": ""}
+        with patch.dict(os.environ, environment), patch.object(events, "order_poll", poll):
             await asyncio.wait_for(app(scope, receive, send), timeout=2)
 
         self.assertEqual(messages[0]["status"], 200)
@@ -92,4 +110,6 @@ class EventTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(headers[b"content-type"], b"text/event-stream; charset=utf-8")
         self.assertEqual(headers[b"x-accel-buffering"], b"no")
         self.assertEqual(headers[b"cache-control"], b"no-cache, no-transform")
+        self.assertEqual(messages[1]["body"], b"retry: 5000\n: connected\n\n")
+        poll.read.assert_awaited_once_with()
         self.assertTrue(disconnected.is_set())

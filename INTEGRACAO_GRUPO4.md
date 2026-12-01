@@ -23,7 +23,7 @@ Todos os caminhos da tabela têm o prefixo `/api/v1/mes`.
 | GET | `/oee` | Cálculo implementado. 200 quando há dados e configuração suficientes. 422 para parâmetros ou dados insuficientes identificados pelo cálculo. |
 | GET | `/events` | 200 com `text/event-stream`. Consulta periódica do estado das ordens. |
 
-Erros de validação de tipos, campos obrigatórios e formatos identificados pelo FastAPI retornam 422. O código do MES ainda não aplica autenticação às rotas.
+Erros de validação de tipos, campos obrigatórios e formatos identificados pelo FastAPI retornam 422.
 
 ### Mudanças de contrato desde a API anterior
 
@@ -131,7 +131,7 @@ Exemplo de resposta HTTP 200 com valores ilustrativos. Os indicadores usam a esc
 
 ## SSE para acompanhar ordens
 
-URL local `http://127.0.0.1:8000/api/v1/mes/events`. No navegador, use `EventSource` e escute os eventos nomeados `mes.orders.snapshot` e `mes.orders.unavailable`. Leia o JSON com `JSON.parse(event.data)` e feche a assinatura com `source.close()` ao sair da tela.
+Caminho do fluxo no MES `GET /api/v1/mes/events`. No navegador, abra a rota SSE autenticada do gateway e escute os eventos nomeados `mes.orders.snapshot` e `mes.orders.unavailable`. Ao usar `EventSource` com uma sessão no gateway, leia o JSON com `JSON.parse(event.data)` e feche a assinatura com `source.close()` ao sair da tela.
 
 ```text
 retry: 5000
@@ -163,7 +163,7 @@ O timestamp UTC é o momento de emissão. O processo consulta as 50 ordens de ma
 | `OEE_TELEMETRY_TIME`, `OEE_TELEMETRY_STATE`, `OEE_RUNNING_VALUE` | Colunas de tempo e estado e valor de máquina em operação. Padrões `recorded_at`, `machine_state` e `RUNNING`. |
 | `OEE_MACHINE_COLUMN`, `OEE_MACHINE_VALUE` | Filtro opcional de máquina na telemetria. |
 
-Configuração do processo tem precedência sobre o `.env` local. Use `.env.example` como modelo. O `JWT_SECRET` é de responsabilidade do Grupo 5 e ainda não é consumido no MES.
+Configuração do processo tem precedência sobre o `.env` local. Use `.env.example` como modelo. Configure no ambiente do MES o mesmo `JWT_SECRET` usado pelo gateway do Grupo 5.
 
 Na raiz do projeto, instale as dependências e execute o serviço localmente.
 
@@ -183,7 +183,13 @@ Se usar uma porta diferente, ajuste o mapeamento do contêiner. A imagem inclui 
 
 ## Pendências de integração
 
-- Definir hospedagem, estabelecer controle de acesso com o Grupo 5 e publicar mediante autorização. CORS controla origens no navegador, enquanto o acesso às rotas precisa de proteção no ambiente de publicação ou na aplicação.
+- Definir hospedagem e validar o acesso via gateway do Grupo 5 antes da publicação do serviço.
 - Validar o esquema existente do Neon antes de qualquer migração ou mudança no histórico. A consulta de histórico espera colunas diferentes das definidas em `01_piece_events.sql`. Confirmar com o Grupo 1 o acesso via configuração segura.
 - Confirmar o esquema, estados e cobertura da telemetria para calcular OEE, além do significado de `EXPEDITED` para qualidade. A interface atual ainda tem uma tela de espera para o indicador.
 - Confirmar o consumo de ordens, OEE e SSE com o Grupo 4. Os contratos dos demais grupos dependem da disponibilidade de seus repositórios ou especificações.
+
+## Autenticação via gateway do Grupo 5
+
+O navegador acessa o gateway do Grupo 5, que encaminha `Authorization: Bearer <JWT>` ao MES nas rotas protegidas. `GET /api/v1/mes/health` é público. O MES verifica a assinatura HS256 com o `JWT_SECRET` compartilhado, exige `exp` numérico e vigente e aceita `tipo` igual a `access`. A claim `role` deve ser `OPERATOR`, `ENGINEER`, `MANAGER` ou `ADMIN`. Os quatro perfis têm acesso às rotas existentes. Opcionalmente, configure `JWT_AUDIENCE` e `JWT_ISSUER` para conferir `aud` e `iss`. Sem `JWT_SECRET`, as rotas protegidas retornam 503. Token ausente ou inválido, incluindo tokens com `tipo` igual a `refresh`, retorna 401.
+
+No SSE, o MES lê a credencial exclusivamente do cabeçalho `Authorization` e ignora tokens na query string. Após autenticar, envia os cabeçalhos e o comentário SSE `: connected` antes de consultar o banco. Para clientes que usam `EventSource` nativo, o gateway pode autenticar a sessão do navegador e encaminhar o JWT no cabeçalho ao MES. O gateway deve encaminhar o fluxo sem buffering.

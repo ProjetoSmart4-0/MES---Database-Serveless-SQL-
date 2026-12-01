@@ -11,9 +11,9 @@ python -m pip install -r requirements.txt
 python -m estoque
 ```
 
-A API inicia em `http://127.0.0.1:8000`, com Swagger em `/docs`. Use `.env.example` como modelo de configuração local. Injete `DATABASE_URL` por configuração segura para usar as rotas que dependem do banco. O healthcheck e a consulta de capacidade funcionam sem essa configuração.
+A API inicia em `http://127.0.0.1:8000`, com Swagger em `/docs`. Use `.env.example` como modelo de configuração local. Injete `DATABASE_URL` por configuração segura para usar as rotas que dependem do banco. O healthcheck e a consulta de capacidade funcionam sem `DATABASE_URL`. Configure `JWT_SECRET` no ambiente para habilitar as rotas protegidas, incluindo Swagger e a consulta de capacidade.
 
-Abra `interface/index.html` com Live Server na porta 5500. Para outras origens, configure `CORS_ORIGINS` no backend. O [guia da interface](interface/README.md) explica como apontar para outra URL da API.
+Abra `interface/index.html` com Live Server na porta 5500. Aponte a interface para o gateway autenticado do Grupo 5. O [guia da interface](interface/README.md) explica como configurar a URL da API.
 
 ## API
 
@@ -32,9 +32,10 @@ O SSE envia o estado das 50 ordens de maior ID por consulta periódica somente l
 ## Verificação e deploy
 
 ```sh
+python -m pip install httpx
 python -m unittest discover -s tests -v
 ```
 
 A configuração do serviço inclui `HOST`, `PORT` e `CORS_ORIGINS`. O Dockerfile usa `/api/v1/mes/health` para verificar a API. Consulte as [instruções de deploy e configuração](INTEGRACAO_GRUPO4.md#configuração-e-deploy).
 
-A autenticação, a validação do esquema do histórico de peças e a confirmação da telemetria para OEE seguem como pendências. Os arquivos SQL estão em `services/mes-service/database/` e a inicialização do serviço não os executa.
+A validação do esquema do histórico de peças e a confirmação da telemetria para OEE seguem como pendências. Os arquivos SQL estão em `services/mes-service/database/` e a inicialização do serviço não os executa.
